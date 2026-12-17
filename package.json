@@ -1,0 +1,50 @@
+{
+  "name": "kinbrain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "wrangler dev",
+    "build:web": "node scripts/build-web.mjs",
+    "deploy": "npm run build:web && wrangler deploy -c wrangler.local.jsonc --env=\"\"",
+    "deploy:dev": "npm run build:web && wrangler deploy -c wrangler.local.jsonc --env dev",
+    "deploy:ops": "wrangler deploy -c wrangler.ops.local.jsonc",
+    "home:setup": "node scripts/home-setup.mjs",
+    "home": "wrangler dev -c wrangler.home.local.jsonc --env-file .dev.home.vars --persist-to .kinbrain-home --local --ip 0.0.0.0 --port 8787",
+    "types": "wrangler types",
+    "typecheck": "node scripts/check-name.mjs && tsc --noEmit && tsc -p evals && tsc -p e2e",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "eval": "tsx evals/run.ts",
+    "eval:report": "tsx evals/report.ts",
+    "test:evals": "vitest run --config vitest.node.config.ts",
+    "test:ui": "playwright test",
+    "test:ui:build": "npm run build:web && playwright test",
+    "test:e2e:dev": "node scripts/e2e-dev.mjs",
+    "icons": "node scripts/icons.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.113",
+    "@ai-sdk/google": "^4.0.130",
+    "@ai-sdk/openai": "^4.0.128",
+    "ai": "^7.0.187",
+    "chrono-node": "^2.10.3",
+    "hono": "^4.13.23",
+    "ical-generator": "^11.1.4",
+    "postal-mime": "^4.2.1",
+    "ts-ics": "^2.4.9",
+    "unpdf": "^3.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.2",
+    "@playwright/test": "^1.65.2",
+    "@resvg/resvg-js": "^2.6.2",
+    "pdf-lib": "^1.17.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.170.0"
+  }
+}

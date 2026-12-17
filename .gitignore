@@ -1,0 +1,28 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+.env.*
+!.dev.vars.example
+dist/
+coverage/
+evals/results/
+playwright-report/
+test-results/
+
+.dev.*.vars
+mobile/build/
+mobile/.dart_tool/
+
+# Brainstorm mockups
+.superpowers/
+
+# Your real Cloudflare config (copy of wrangler*.jsonc with your IDs and domain)
+wrangler*.local.jsonc
+
+# Kinbrain at home: local data and secrets (npm run home:setup)
+.kinbrain-home/
+.dev.home.vars
+
+# Flutter web build output (npm run build:web)
+public/app/

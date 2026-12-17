@@ -1,0 +1,45 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Template: copy to wrangler.ops.local.jsonc and fill in (see README.md).
+  "name": "kinbrain-ops",
+  "main": "src/ops/index.ts",
+  "compatibility_date": "2026-12-02",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  },
+  // e.g. [{ "pattern": "ops.kinbrain.example.com", "custom_domain": true }]
+  "routes": [],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "KINBRAIN_DO",
+        "class_name": "KinbrainDO",
+        "script_name": "kinbrain"
+      }
+    ]
+  },
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "kinbrain-media"
+    }
+  ],
+  "vars": {
+    "APP_NAME": "Kinbrain",
+    // Keep in step with the main Worker so the host console shows the right default.
+    "AI_DAILY_TOKEN_ALLOWANCE": "0"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "USER_ROUTING",
+      "id": "<your-kv-namespace-id>"
+    }
+  ]
+}
