@@ -7,19 +7,19 @@ const days = ["2037-12-07", "2037-12-08", "2037-12-09", "2037-12-10", "2037-12-1
 const ctxs: Ctx[] = days.map((d) => ({ now: new Date(`${d}T12:00:00Z`), tz: "Europe/London" }));
 
 describe("ALL_SCENARIOS", () => {
-  it("has 59 scenarios with unique ids", () => {
-    expect(ALL_SCENARIOS.length).toBe(59);
-    expect(new Set(ALL_SCENARIOS.map((s) => s.id)).size).toBe(59);
+  it("has 64 scenarios with unique ids", () => {
+    expect(ALL_SCENARIOS.length).toBe(64);
+    expect(new Set(ALL_SCENARIOS.map((s) => s.id)).size).toBe(64);
   });
 
   it("has the expected category sizes", () => {
     const counts = new Map<string, number>();
     for (const s of ALL_SCENARIOS) counts.set(s.category, (counts.get(s.category) ?? 0) + 1);
-    expect(counts.get("routing")).toBe(9);
+    expect(counts.get("routing")).toBe(10);
     expect(counts.get("reschedule")).toBe(4);
     expect(counts.get("conversation")).toBe(1);
-    expect(counts.get("graph")).toBe(17);
-    expect(counts.get("memory")).toBe(1);
+    expect(counts.get("graph")).toBe(18);
+    expect(counts.get("memory")).toBe(3);
     expect(counts.get("long-memory")).toBe(1);
     expect(counts.get("briefing")).toBe(6);
     for (const c of ["missed-events", "duplicates", "weekend-context", "injection"]) {

@@ -10,6 +10,7 @@ import { gardenerScenarios } from "./gardener";
 import { graphScenarios } from "./graph";
 import { longMemoryScenarios } from "./long-memory";
 import { memoryScenarios } from "./memory";
+import { mistakeScenarios } from "./mistakes";
 import { round2Scenarios } from "./round2";
 import { routingScenarios } from "./routing/routing";
 import { weekendScenarios } from "./weekend-context/weekend-context";
@@ -29,6 +30,7 @@ export const ALL_SCENARIOS: Scenario[] = [
   ...captureScenarios,
   ...memoryScenarios,
   ...longMemoryScenarios,
+  ...mistakeScenarios,
 ];
 
 /** `evals/run.ts` imports this name. */
