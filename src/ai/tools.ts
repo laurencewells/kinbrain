@@ -8,7 +8,7 @@ import { markPastFacts } from "../graph/pastFacts";
 import { redactHiddenNodes, type HiddenNodes } from "../graph/projects";
 import { slimHit, slimNeighbors, slimNode, slimOccurrence, slimTodo } from "./slim";
 import { edgeProblems, remapLinks, reuseExistingNodes, titledNameMentions, type UnclearMention } from "./nodeReuse";
-import { findPersonPhrase, hasClockTime, namesLabel, saysItRepeats } from "./userWords";
+import { asksSomething, findPersonPhrase, hasClockTime, namesLabel, saysItRepeats } from "./userWords";
 import { calendarTwinOf } from "../todos/calendarTwin";
 import { pendingCalendarInRange } from "../calendar/pending";
 import { decideWhose, namesPerson, selfIsSubject, whoFromWords, type WhoWords } from "../calendar/whose";
@@ -1274,7 +1274,7 @@ export function buildGraphShellTools(opts: BuildGraphToolsOptions) {
         const tz = await resolveHouseholdTimezone();
         // "Are we covered for skiing?": the answer is often inside a found document, not in its fields.
         const docHits = hits.filter((h) => h.scope === "node" && h.type === "Document");
-        const asks = /\?\s*$/.test(opts.userText?.trim() ?? "");
+        const asks = asksSomething(opts.userText ?? "");
         return withNudge({
           count: hits.length,
           hits: hits.map((h) => slimHit(h, tz)),

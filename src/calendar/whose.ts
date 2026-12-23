@@ -48,6 +48,23 @@ const COMMON_WORD_NAMES = new Set([
 ]);
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// Where a full name is expected: "with Nadia Smith", "(Nadia Smith)", "see Nadia Smith".
+const NAME_SLOT = /(?:\b(?:with|by|see|seeing|meet|meeting|from)\s+|\(\s*)$/i;
+const NOT_A_SURNAME =
+  /^(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|today|tonight|tomorrow|at|and|on|in|for|to|from|after|before|then|or|i)$/i;
+
+/**
+ * Is the first name or nickname at [start, end) really someone else's, because
+ * another surname follows ("Haircut with Nadia Smith" for Nadia Rowan)? Only
+ * judged where a name is expected, so "Nadia Dentist" is still Nadia.
+ */
+export function isSomeoneElsesName(text: string, start: number, end: number, label: string): boolean {
+  const own = label.trim().split(/\s+/).slice(1).map((w) => w.toLowerCase());
+  if (own.length === 0 || !NAME_SLOT.test(text.slice(0, start))) return false;
+  const next = /^\s+(\p{Lu}[\p{L}'’-]*)/u.exec(text.slice(end))?.[1]?.replace(/['’]s$/, "");
+  return !!next && !NOT_A_SURNAME.test(next) && !own.includes(next.toLowerCase());
+}
+
 /**
  * Does the text name this person, as written with a capital: full name or
  * first name (not a surname alone, not a first name that is an everyday word)?
@@ -59,7 +76,10 @@ export function namesPerson(text: string, label: string): boolean {
   if (full.test(text)) return true;
   const first = words[0]!;
   if (COMMON_WORD_NAMES.has(first.toLowerCase())) return false;
-  return new RegExp(`(^|[^\\p{L}])${escapeRe(first)}(?![\\p{L}])`, "u").test(text);
+  for (const m of text.matchAll(new RegExp(`(?<!\\p{L})${escapeRe(first)}(?!\\p{L})`, "gu"))) {
+    if (!isSomeoneElsesName(text, m.index, m.index + first.length, label)) return true;
+  }
+  return false;
 }
 
 export function decideWhose(input: {
