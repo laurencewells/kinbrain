@@ -9,7 +9,7 @@ import { redactHiddenNodes, type HiddenNodes } from "../graph/projects";
 import { slimHit, slimNeighbors, slimNode, slimOccurrence, slimTodo } from "./slim";
 import { edgeProblems, remapLinks, reuseExistingNodes, titledNameMentions, type UnclearMention } from "./nodeReuse";
 import { asksSomething, findPersonPhrase, hasClockTime, namesLabel, saysItRepeats } from "./userWords";
-import { calendarTwinOf } from "../todos/calendarTwin";
+import { calendarTwinOf, sameTitle } from "../todos/calendarTwin";
 import { pendingCalendarInRange } from "../calendar/pending";
 import { decideWhose, namesPerson, selfIsSubject, whoFromWords, type WhoWords } from "../calendar/whose";
 import { scoreCandidates, type MatchCandidate } from "../graph/matching";
@@ -239,6 +239,9 @@ export interface AgentToolState {
   pendingAsk?: { questions: string[]; writesAt: number };
   /** Titles Kinbrain asked the time of this turn: an all-day re-send of one is a dodge. */
   timeAskedTitles?: Set<string>;
+  /** Calendar entries the model tried to add this turn, and those calls (they may still be running). */
+  calendarTitles?: string[];
+  calendarRuns?: Array<Promise<unknown>>;
 }
 
 /** "Which Nadia do you mean, Nadia Rowan or Nadia Smith?" / "What time is X?" */
@@ -857,6 +860,88 @@ export function buildGraphShellTools(opts: BuildGraphToolsOptions) {
           if (assignee && dropped.has(assignee)) out = { ...out, assignee_person_id: null };
           return out;
         });
+  /** Runs a calendar call where `closeWithCalendar` can see it, even from a parallel manage_todos. */
+  const trackCalendar = <T>(ops: ReadonlyArray<{ op: string; title?: string | null }>, run: () => Promise<T>): Promise<T> => {
+    (state.calendarTitles ??= []).push(...ops.flatMap((o) => (o.op === "upsert" && o.title ? [o.title] : [])));
+    const running = run();
+    (state.calendarRuns ??= []).push(running);
+    return running;
+  };
+  /**
+   * Cancelling a TODO because it moves onto the calendar: it closes with the
+   * calendar card's Confirm, never before the entry exists. Returns the
+   * operations to run now, the titles tied to a card, or an error when there
+   * is no entry to take the TODO's place.
+   */
+  const closeWithCalendar = async (ops: TodoProposalOp[]): Promise<{ now: TodoProposalOp[]; tied: string[]; error?: string }> => {
+    if (!ops.some((o) => o.op === "cancel")) return { now: ops, tied: [] };
+    // A calendar call sent in the same step may not have started yet.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.allSettled(state.calendarRuns ?? []);
+    const now: TodoProposalOp[] = [];
+    const ties: Array<{ todoId: string; title: string; actionId: string }> = [];
+    const keep = (title: string) =>
+      `"${title}" stays on the to-do list for now: it isn't on the calendar yet, and cancelling it would lose it. Add it with propose_calendar_change first, or ask the question that returned.`;
+    for (const op of ops) {
+      const todo = op.op === "cancel" ? await stub.getTodoById(op.id) : null;
+      if (!todo || todo.status !== "open") {
+        now.push(op);
+        continue;
+      }
+      const same = (title: string) => sameTitle(title, todo.title, 2);
+      if ((state.calendarTitles ?? []).some(same)) {
+        const card = state.stagedProposals.find((p) => (p.staged.payload.calendarProposals ?? []).some((o) => o.op === "upsert" && same(o.title)));
+        if (card) {
+          ties.push({ todoId: todo.id, title: todo.title, actionId: card.staged.id });
+          continue;
+        }
+        const today = opts.timestamp.slice(0, 10);
+        const onCalendar = (await stub.listCalendarEvents({ includeCancelled: false })).some(
+          (e) => same(e.title) && (!!e.rrule || e.start_at.slice(0, 10) >= today)
+        );
+        if (!onCalendar) return { now: [], tied: [], error: keep(todo.title) };
+      } else if (!state.calendarTitles?.length && /\b(?:calendar|diary)\b/i.test(opts.userText ?? "")) {
+        // "Put it on the calendar", but nothing was added yet. Objects once, so a plain cancel can be sent again.
+        const key = `move:${todo.id}`;
+        if (!(state.dateGuardFired ??= new Set()).has(key)) {
+          state.dateGuardFired.add(key);
+          return { now: [], tied: [], error: `${keep(todo.title)} If it isn't moving to the calendar, send this again unchanged.` };
+        }
+      }
+      now.push(op);
+    }
+    const tied: string[] = [];
+    for (const t of ties) {
+      const updated = await stub.closeTodoOnConfirm(t.actionId, t.todoId);
+      const card = state.stagedProposals.find((p) => p.staged.id === t.actionId);
+      if (!updated || !card) return { now: [], tied: [], error: keep(t.title) };
+      card.staged = updated;
+      card.summary = updated.payload.summary;
+      tied.push(t.title);
+    }
+    return { now, tied };
+  };
+  /** A new entry that is an open TODO with a date but no time is all-day: there is no time to ask for. */
+  const allDayFromTodos = async (ops: CalendarProposalOp[], tz: string): Promise<void> => {
+    const userText = opts.archivedDocumentId ? undefined : opts.userText;
+    if (!userText?.trim() || [userText, opts.answeredUserText ?? ""].some((t) => hasClockTime(t, opts.timestamp, tz))) return;
+    const timed = ops.filter(
+      (o): o is Extract<CalendarProposalOp, { op: "upsert" }> =>
+        o.op === "upsert" && o.kind === "event" && !o.rrule && !o.all_day && o.start_at.includes("T")
+    );
+    if (timed.length === 0) return;
+    const todos = (await stub.listTodos({ status: "open", limit: 200 })).filter(
+      (t) => t.due_date && !t.rrule && !hasClockTime(t.title, opts.timestamp, tz)
+    );
+    for (const op of timed) {
+      if (op.id && (await stub.getCalendarEventById(op.id))) continue;
+      const day = localYmd(op.start_at, tz);
+      if (!todos.some((t) => t.due_date === day && sameTitle(t.title, op.title))) continue;
+      op.start_at = day;
+      op.all_day = true;
+      delete op.end_at;
+    }
+  };
   /**
    * A new timed calendar entry needs a clock time in the user's own words;
    * otherwise the model made it up. All-day items, edits of stored entries
@@ -1392,7 +1477,7 @@ export function buildGraphShellTools(opts: BuildGraphToolsOptions) {
         operations: rawOperations,
         nodes = [],
         edges = [],
-      }) => {
+      }) => trackCalendar(rawOperations, async () => {
         state.toolCallsUsed.push("propose_calendar_change");
         const itemError = retiredItemNodeError(nodes, true);
         if (itemError) return { ok: false, error: itemError };
@@ -1483,6 +1568,7 @@ export function buildGraphShellTools(opts: BuildGraphToolsOptions) {
           }
         }
 
+        await allDayFromTodos(operations, householdTz);
         const whoCtx = await whoContext();
         const reused = await reuseNodes(
           stub,
@@ -1870,15 +1956,18 @@ export function buildGraphShellTools(opts: BuildGraphToolsOptions) {
 
         // A corrected re-send in the same turn replaces the earlier card for those entries.
         const newIds = new Set(effectiveOperations.map((o) => o.id).filter((id): id is string => !!id));
+        const movedTodoIds: string[] = [];
         for (const earlier of [...state.stagedProposals]) {
           const ops = earlier.staged.payload.calendarProposals ?? [];
           if (ops.length === 0 || !ops.every((o) => o.id && newIds.has(o.id))) continue;
           await stub.ignoreStagedAction(earlier.staged.id);
           state.stagedProposals.splice(state.stagedProposals.indexOf(earlier), 1);
+          movedTodoIds.push(...(earlier.staged.payload.closesTodoIds ?? []));
         }
 
-        const staged = await stub.stageAction(opts.senderName, payload);
-        state.stagedProposals.push({ staged, summary: enrichedSummary });
+        let staged = await stub.stageAction(opts.senderName, payload);
+        for (const id of movedTodoIds) staged = (await stub.closeTodoOnConfirm(staged.id, id)) ?? staged;
+        state.stagedProposals.push({ staged, summary: movedTodoIds.length > 0 ? staged.payload.summary : enrichedSummary });
         markCalendarOpsProposed(effectiveOperations);
 
         return {
@@ -1888,7 +1977,7 @@ export function buildGraphShellTools(opts: BuildGraphToolsOptions) {
           ...(diffLines.length > 0 ? { conflictDiff: diffLines } : {}),
           ...(overlapWarnings.length > 0 ? { warnings: overlapWarnings } : {}),
         };
-      },
+      }),
     }),
 
     list_todos: tool({
@@ -2049,6 +2138,17 @@ export function buildGraphShellTools(opts: BuildGraphToolsOptions) {
           }
           operations.push(converted.op);
         }
+        // Moving a TODO onto the calendar: it goes only when the calendar entry is there.
+        const moving = await closeWithCalendar(operations);
+        if (moving.error) return { ok: false, error: moving.error };
+        if (moving.now.length === 0) {
+          return {
+            ok: true,
+            status: "pending_confirmation",
+            message: `Comes off the to-do list when the calendar card is confirmed: ${moving.tied.join("; ")}.`,
+          };
+        }
+        operations.splice(0, operations.length, ...moving.now);
         // A new dated TODO that is already on the calendar that day would be listed twice.
         const newDated = operations.filter(
           (o): o is Extract<TodoProposalOp, { op: "upsert" }> =>

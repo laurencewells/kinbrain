@@ -128,6 +128,8 @@ export interface StagedActionPayload {
   calendarProposals?: CalendarProposalOp[];
   /** Optional first-class TODO operations staged for human approval. */
   todoProposals?: TodoProposalOp[];
+  /** TODOs this card moves onto the calendar: cancelled on Confirm if still open, kept otherwise. */
+  closesTodoIds?: string[];
   /** Optional first-class Shopping list operations staged for human approval. */
   shoppingProposals?: ShoppingOp[];
   /** Optional first-class Timed & Recurring Reminder operations staged for human approval. */

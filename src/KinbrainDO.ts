@@ -10957,7 +10957,10 @@ export class KinbrainDO extends DurableObject<KinbrainEnv> {
       if (inferred) payload = { ...payload, sourceChannel: inferred };
     }
 
-    const notes = this.replaceSameAppointmentCardsSync(payload);
+    const { notes, closesTodoIds } = this.replaceSameAppointmentCardsSync(payload);
+    if (closesTodoIds.length > 0) {
+      payload = { ...payload, closesTodoIds: [...new Set([...(payload.closesTodoIds ?? []), ...closesTodoIds])] };
+    }
     if (notes.length > 0) payload = { ...payload, summary: [payload.summary, ...notes].filter(Boolean).join("\n") };
     this.ctx.storage.sql.exec(
       `INSERT INTO staged_actions (id, proposed_by, payload, status, created_at)
@@ -11226,14 +11229,15 @@ export class KinbrainDO extends DurableObject<KinbrainEnv> {
    *   (only when it holds nothing else: to-dos, merges or a playbook keep it);
    * - anything else (a sibling's slot, another day): both stay, and the new card
    *   says the other is waiting, so the household confirms only one if it's a copy.
-   * Returns the lines to add to the new card's summary.
+   * Returns the lines to add to the new card's summary, and the TODOs the replaced cards were moving.
    */
-  private replaceSameAppointmentCardsSync(payload: StagedActionPayload): string[] {
+  private replaceSameAppointmentCardsSync(payload: StagedActionPayload): { notes: string[]; closesTodoIds: string[] } {
     const incoming = (payload.calendarProposals ?? [])
       .filter((op) => op.op === "upsert")
       .map((op) => ({ title: op.title, start_at: op.start_at, location: op.location ?? null, rrule: op.rrule ?? null, people: firstNamesOf(op.links) }));
-    if (incoming.length === 0) return [];
+    if (incoming.length === 0) return { notes: [], closesTodoIds: [] };
     const notes: string[] = [];
+    const closesTodoIds: string[] = [];
     const replaced: string[] = [];
     const who = (people: string[]) => (people.length ? ` for ${people.map((n) => n.charAt(0).toUpperCase() + n.slice(1)).join(" & ")}` : "");
     const rows = this.ctx.storage.sql
@@ -11251,6 +11255,7 @@ export class KinbrainDO extends DurableObject<KinbrainEnv> {
       if (allSame && onlyCalendar) {
         this.ctx.storage.sql.exec("UPDATE staged_actions SET status = 'ignored' WHERE id = ? AND status = 'pending'", row.id);
         replaced.push(row.id);
+        closesTodoIds.push(...(p.closesTodoIds ?? []));
         for (const m of matches) notes.push(`Replaces the earlier card for ${m.op.title} on ${m.op.start_at.slice(0, 10)}.`);
       } else {
         for (const m of matches) {
@@ -11261,7 +11266,32 @@ export class KinbrainDO extends DurableObject<KinbrainEnv> {
     if (replaced.length > 0) {
       console.log(JSON.stringify({ message: "staged card replaced by a newer card for the same appointment", replaced }));
     }
-    return notes;
+    return { notes, closesTodoIds };
+  }
+
+  /**
+   * A TODO being moved onto the calendar closes when its pending card is
+   * confirmed. Returns the updated card, or null when it isn't pending.
+   */
+  async closeTodoOnConfirm(actionId: string, todoId: string): Promise<StagedAction | null> {
+    const row = this.ctx.storage.sql
+      .exec<StagedActionRow>(
+        "SELECT id, proposed_by, payload, status, created_at FROM staged_actions WHERE id = ? AND status = 'pending'",
+        actionId
+      )
+      .toArray()[0];
+    const todo = this.getTodoRowSync(todoId);
+    if (!row || !todo) return null;
+    const action = parseStagedActionRow(row);
+    const ids = action.payload.closesTodoIds ?? [];
+    if (ids.includes(todo.id)) return action;
+    const payload: StagedActionPayload = {
+      ...action.payload,
+      closesTodoIds: [...ids, todo.id],
+      summary: `${action.payload.summary}\nTakes "${todo.title}" off the to-do list`,
+    };
+    this.ctx.storage.sql.exec("UPDATE staged_actions SET payload = ? WHERE id = ?", JSON.stringify(payload), actionId);
+    return { ...action, payload };
   }
 
   /**
@@ -11444,6 +11474,20 @@ export class KinbrainDO extends DurableObject<KinbrainEnv> {
           defaultTimezone: defaultTz,
           nowIso,
         });
+      }
+
+      // TODOs moved onto the calendar by this card: only those still open (one may have been done since).
+      const moved = (action.payload.closesTodoIds ?? []).filter((id) => this.getTodoRowSync(id)?.status === "open");
+      if (moved.length > 0) {
+        this.applyTodoOpsInTransaction(
+          moved.map((id) => ({ op: "cancel" as const, id, reason: "Moved to the calendar" })),
+          {
+            actorName: action.payload.senderName ?? action.proposed_by,
+            sourceMsgId: action.payload.sourceMessageId ?? null,
+            nowIso,
+            defaultTimezone: defaultTz,
+          }
+        );
       }
 
       if (hasTodoProposals) {
