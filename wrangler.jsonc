@@ -1,0 +1,184 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Template: run `npm run setup` (or copy to wrangler.local.jsonc, fill in your IDs and domain,
+  // and deploy with `npm run deploy`). See README.md.
+  "name": "kinbrain",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-02",
+  "compatibility_flags": ["nodejs_compat"],
+  // The Flutter web build (`npm run build:web` -> public/app/). The Worker runs
+  // first on /app so Cloudflare Access is checked before any file is served.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/app", "/app/*"]
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "vars": {
+    "APP_NAME": "Kinbrain",
+    "GOOGLE_AI_MODEL": "gemini-3.5-flash-lite",
+    "DEFAULT_TIMEZONE": "Europe/London",
+    "PUBLIC_BASE_URL": "https://kinbrain.example.com",
+    "RESEND_FROM": "Kinbrain <login@kinbrain.example.com>",
+    // AI tokens a household may use per day (input minus cached, plus output). "0" = no limit.
+    "AI_DAILY_TOKEN_ALLOWANCE": "0",
+    // "true" serves the legacy /admin and /debug tools, which can read household data.
+    // Keep "false" for a hosted service; they are always off once Cloudflare Access is configured.
+    "LEGACY_ADMIN_ROUTES": "false",
+    // "false" (default) redirects `/` straight to `/app/`, hides `/privacy` & `/terms`, and blocks crawlers.
+    // Set "true" only if you want to serve a public showcase/landing page on this domain.
+    "PUBLIC_LANDING": "false",
+    // "true" only if you run Kinbrain as a service for other households: the app then shows the
+    // staff-access card and lets them allow support to help. Leave "false" for your own household.
+    "HOSTED_SERVICE": "false"
+    // Optional: set VAPID_PUBLIC_KEY here (and VAPID_PRIVATE_KEY as a secret) to enable
+    // browser Web Push notifications. `npm run setup` generates both automatically.
+  },
+  // Your custom domain, e.g. [{ "pattern": "kinbrain.example.com", "custom_domain": true }]
+  "routes": [],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "KINBRAIN_DO",
+        "class_name": "KinbrainDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["KinbrainDO"]
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "kinbrain-media"
+    }
+  ],
+  "ai": {
+    "binding": "AI",
+    "remote": true
+  },
+  "kv_namespaces": [
+    {
+      "binding": "USER_ROUTING",
+      "id": "<your-kv-namespace-id>"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "queue": "kinbrain-incoming",
+        "binding": "INCOMING_QUEUE"
+      },
+      {
+        "queue": "kinbrain-jobs",
+        "binding": "JOBS_QUEUE"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "kinbrain-incoming",
+        "max_batch_size": 5,
+        "max_batch_timeout": 1,
+        "max_retries": 2
+      },
+      {
+        "queue": "kinbrain-jobs",
+        "max_batch_size": 1,
+        "max_retries": 5,
+        "retry_delay": 30,
+        "dead_letter_queue": "kinbrain-jobs-dlq"
+      },
+      {
+        "queue": "kinbrain-jobs-dlq",
+        "max_retries": 0
+      }
+    ]
+  },
+  "env": {
+    "dev": {
+      "name": "kinbrain-dev",
+      // Never inherit production custom-domain routes.
+      "routes": [],
+      "workers_dev": true,
+      "vars": {
+        "APP_NAME": "Kinbrain Dev",
+        "GOOGLE_AI_MODEL": "gemini-3.5-flash-lite",
+        "DEFAULT_TIMEZONE": "Europe/London",
+        "PUBLIC_BASE_URL": "https://kinbrain-dev.<your-subdomain>.workers.dev",
+        "RESEND_FROM": "Kinbrain Dev <login@kinbrain.example.com>",
+        "EVAL_MODE": "1",
+        "AI_DAILY_TOKEN_ALLOWANCE": "0",
+        // Dev holds eval data only; scripts/e2e-dev.mjs drives the legacy /admin routes.
+        "LEGACY_ADMIN_ROUTES": "true"
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "KINBRAIN_DO",
+            "class_name": "KinbrainDO"
+          }
+        ]
+      },
+      "r2_buckets": [
+        {
+          "binding": "MEDIA_BUCKET",
+          "bucket_name": "kinbrain-media-dev"
+        }
+      ],
+      "ai": {
+        "binding": "AI",
+        "remote": true
+      },
+      "kv_namespaces": [
+        {
+          "binding": "USER_ROUTING",
+          "id": "<your-dev-kv-namespace-id>"
+        }
+      ],
+      "queues": {
+        "producers": [
+          {
+            "queue": "kinbrain-incoming-dev",
+            "binding": "INCOMING_QUEUE"
+          },
+          {
+            "queue": "kinbrain-jobs-dev",
+            "binding": "JOBS_QUEUE"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "kinbrain-incoming-dev",
+            "max_batch_size": 1,
+            "max_batch_timeout": 1,
+            "max_retries": 2
+          },
+          {
+            "queue": "kinbrain-jobs-dev",
+            "max_batch_size": 1,
+            "max_retries": 5,
+            "retry_delay": 30,
+            "dead_letter_queue": "kinbrain-jobs-dlq-dev"
+          },
+          {
+            "queue": "kinbrain-jobs-dlq-dev",
+            "max_retries": 0
+          }
+        ]
+      }
+    }
+  }
+}

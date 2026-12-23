@@ -1,0 +1,25 @@
+# Copy to .dev.vars for local `wrangler dev`.
+# In production, `npm run setup` generates and uploads these automatically
+# (or set them manually via `wrangler secret put <NAME> -c wrangler.local.jsonc --env=""`).
+
+# Core secrets (required for app sign-in, encrypted vault/BYOK, and Web Push)
+BYOK_ENCRYPTION_KEY=replace-with-32-byte-random-hex
+AUTH_PEPPER=replace-with-32-byte-random-hex
+ADMIN_API_TOKEN=replace-with-32-byte-random-hex
+RESEND_API_KEY=re_replace-me
+VAPID_PRIVATE_KEY=replace-with-base64url-p256-private-key
+
+# Default AI provider key (optional if you configure BYOK in-app, e.g. Databricks / OpenAI / Anthropic)
+GOOGLE_GENERATIVE_AI_API_KEY=replace-me
+
+# Optional: Telegram bot (see docs/telegram.md — not end-to-end encrypted)
+# TELEGRAM_BOT_TOKEN=replace-me
+# TELEGRAM_WEBHOOK_SECRET=replace-me
+
+# Optional: Cloudflare Access Zero Trust JWT verification for the Host Console / legacy admin routes
+# CF_ACCESS_TEAM_DOMAIN=yourteam.cloudflareaccess.com
+# CF_ACCESS_AUD=your-access-application-aud-tag
+
+# Dev-only: enables /admin/api/eval/* and the eval adapter. Set ONLY in
+# wrangler.jsonc env.dev (never top-level vars / production). Must be exactly "1".
+# EVAL_MODE=1

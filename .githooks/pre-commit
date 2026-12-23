@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stops a commit when an example, comment or the source holds a detail that isn't made up.
+# Checks the files as they are on disk, so stage everything you mean to commit.
+node scripts/check-name.mjs && node scripts/check-examples.mjs
