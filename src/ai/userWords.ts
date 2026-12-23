@@ -65,10 +65,27 @@ const SPOKEN_TIMES: RegExp[] = [
 const BARE_24H = /(?<![\d.:/£$€-])0\d[0-5]\d(?![\d.:/%])/;
 const SHORT_REPLY_24H = /^(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day\s+|tomorrow\s+|today\s+)?(?:[01]\d|2[0-3])[0-5]\d\s*$/i;
 
+const DAY_WORD = "(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|today|tonight|tomorrow)";
+const TIME_24H = "(?:[01]\\d|2[0-3])[0-5]\\d";
+/** "pottery Tuesday 1945", "the 1945 on Tuesday": next to a day it's a time, unless it counts something ("Friday 1200 calories"). */
+const DAY_AND_24H = new RegExp(
+  String.raw`\b${DAY_WORD}\s+${TIME_24H}(?=\s*(?:$|[.,;:!?)]|-\s)|\s+(?:and|with|at|for|in|to|till?|until|then|on|but|please)\b)|(?<![\d.:/£$€-])\b${TIME_24H}\s+(?:on\s+)?${DAY_WORD}\b`,
+  "im"
+);
+
+const QUESTION_START =
+  /^(?:(?:and|so|ok|okay|hey|hi|also|but)[\s,]+)*(?:are|is|am|was|were|do|does|did|have|has|had|can|could|will|would|should|what|what's|whats|when|where|who|who's|whos|which|how|why)\b/i;
+
+/** Is the user asking something? People often leave out the question mark ("are we covered for skiing"). */
+export function asksSomething(userText: string): boolean {
+  const t = userText.trim();
+  return /\?(?:\s|$)/.test(t) || QUESTION_START.test(t);
+}
+
 /** True when the user gave a clock time ("at 3", "10am", "15:30", "quarter past 3", "noon"). */
 export function hasClockTime(userText: string, nowIso: string, tz: string): boolean {
   if (SPOKEN_TIMES.some((re) => re.test(userText))) return true;
-  if (BARE_24H.test(userText)) return true;
+  if (BARE_24H.test(userText) || DAY_AND_24H.test(userText)) return true;
   // "1800" / "Tuesday 1945": a short reply is a time, but "in 2038" and "1800 calories" are not.
   if (userText.trim().split(/\s+/).length <= 3 && SHORT_REPLY_24H.test(userText)) return true;
   return parseDates(userText, nowIso, tz).some((r) => r.start.isCertain("hour"));

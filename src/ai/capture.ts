@@ -3,6 +3,7 @@
  * become graph nodes, so the graph grows with the calendar instead of the
  * calendar holding everything as strings.
  */
+import { isSomeoneElsesName } from "../calendar/whose";
 
 const VIRTUAL_LOCATION =
   /\b(teams|zoom|google meet|meet\.google|webex|skype|facetime|whatsapp|online|virtual|remote|phone|call|tbc|tba)\b|https?:\/\//i;
@@ -95,11 +96,16 @@ function namesFor(entity: KnownEntity, firstNameCounts: Map<string, number>): st
   );
 }
 
-/** True when `name` appears in `text` as a whole word (possessive allowed); proper-noun casing unless case-free. */
-export function mentions(text: string, name: string, caseFree: boolean): boolean {
+/**
+ * True when `name` appears in `text` as a whole word (possessive allowed); proper-noun casing unless case-free.
+ * With `personLabel`, a one-word name followed by another surname is someone else.
+ */
+export function mentions(text: string, name: string, caseFree: boolean, personLabel?: string): boolean {
   const re = new RegExp(`(^|[^\\p{L}\\p{N}])(${escapeRegExp(name)})(?='s|’s|[^\\p{L}\\p{N}]|$)`, "giu");
   for (const m of text.matchAll(re)) {
     const found = m[2]!;
+    const start = m.index + m[1]!.length;
+    if (personLabel && !/\s/.test(name) && isSomeoneElsesName(text, start, start + found.length, personLabel)) continue;
     if (caseFree) return true;
     if (/^\p{Lu}|^\d/u.test(found)) return true;
   }
@@ -149,8 +155,9 @@ export function linkKnownEntities<O extends LinkableOp>(
       if (linked.has(e.id)) continue;
       const caseFree = CASE_FREE_TYPES.has(e.type);
       const names = namesFor(e, firstNameCounts);
-      const inTitle = names.some((n) => mentions(title, n, caseFree));
-      const inNotes = !inTitle && names.some((n) => mentions(notes, n, caseFree));
+      const personLabel = e.type === "Person" ? e.label : undefined;
+      const inTitle = names.some((n) => mentions(title, n, caseFree, personLabel));
+      const inNotes = !inTitle && names.some((n) => mentions(notes, n, caseFree, personLabel));
       if (!inTitle && !inNotes) continue;
       let relation: string;
       if (e.type === "Place") {
