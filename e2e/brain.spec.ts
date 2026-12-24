@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { calls, goTab, openApp, resetMock, signIn, typeInto } from "./helpers";
 
@@ -65,4 +66,25 @@ test("a record lists what it is connected to, and the graph view shows the links
 test("rows say what a record is, not its id", async ({ page }) => {
   await expect(page.getByText("vehicle:golf")).toHaveCount(0);
   await expect(page.getByText(/MOT due next week|Registration AB19 XYZ/)).toBeVisible();
+});
+
+test("opening a PDF downloads the original file under its own name", async ({ page }) => {
+  await record(page, "ferry ticket").click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Open", exact: true }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("ferry-ticket.pdf");
+  expect(readFileSync(await download.path(), "utf8")).toBe("%PDF-1.4 made-up ferry ticket");
+});
+
+test("opening a photo shows it, and a copy can be saved", async ({ page }) => {
+  await record(page, "beach photo").click();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(page.getByRole("img", { name: "beach photo" })).toBeVisible();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Save a copy" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("beach.png");
 });

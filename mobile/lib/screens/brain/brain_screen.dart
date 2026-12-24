@@ -7,11 +7,17 @@ import '../load_error_view.dart';
 import '../../theme/kinbrain_theme.dart';
 import '../../theme/layout.dart';
 import 'brain_graph.dart';
+import 'document_viewer.dart';
 
 class BrainScreen extends StatefulWidget {
-  const BrainScreen({super.key, required this.controller});
+  const BrainScreen({
+    super.key,
+    required this.controller,
+    this.saveFile = saveDocumentWithPlatform,
+  });
 
   final AppController controller;
+  final SaveDocumentFile saveFile;
 
   @override
   State<BrainScreen> createState() => _BrainScreenState();
@@ -68,7 +74,12 @@ class _BrainScreenState extends State<BrainScreen> {
       text: (node.props['notes'] ?? '').toString(),
     );
     final detailKeys = node.props.keys
-        .where((k) => k != 'notes' && !k.startsWith('_'))
+        .where(
+          (k) =>
+              k != 'notes' &&
+              !k.startsWith('_') &&
+              !lockedFileProps.contains(k),
+        )
         .toList();
     final detailCtrls = {
       for (final k in detailKeys)
@@ -85,6 +96,7 @@ class _BrainScreenState extends State<BrainScreen> {
     ];
     String? error;
     bool saving = false;
+    bool opening = false;
 
     final result = await showKinbrainSheet<Object>(
       context,
@@ -118,6 +130,31 @@ class _BrainScreenState extends State<BrainScreen> {
             } catch (e) {
               setSheet(() {
                 saving = false;
+                error = friendlyApiMessage(e);
+              });
+            }
+          }
+
+          Future<void> open() async {
+            final session = widget.controller.session;
+            if (session == null || opening) return;
+            setSheet(() {
+              opening = true;
+              error = null;
+            });
+            try {
+              final bytes = await widget.controller.api.getDocumentFile(
+                session.token,
+                node.id,
+              );
+              // If the sheet was closed while it loaded, don't open or save anything.
+              if (!ctx.mounted) return;
+              setSheet(() => opening = false);
+              await openDocumentFile(ctx, node, bytes, widget.saveFile);
+            } catch (e) {
+              if (!ctx.mounted) return;
+              setSheet(() {
+                opening = false;
                 error = friendlyApiMessage(e);
               });
             }
@@ -167,6 +204,15 @@ class _BrainScreenState extends State<BrainScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
+                      if (canOpenDocument(node)) ...[
+                        FilledButton.tonalIcon(
+                          key: const Key('brain_open_document_button'),
+                          onPressed: opening ? null : open,
+                          icon: const Icon(Icons.open_in_new),
+                          label: Text(opening ? 'Opening…' : 'Open'),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       TextField(
                         key: const Key('brain_edit_label_field'),
                         controller: labelCtrl,
@@ -649,7 +695,12 @@ class _BrainScreenState extends State<BrainScreen> {
       parts.add(notes);
     } else {
       final detail = node.props.entries
-          .where((e) => !e.key.startsWith('_') && '${e.value}'.isNotEmpty)
+          .where(
+            (e) =>
+                !e.key.startsWith('_') &&
+                !lockedFileProps.contains(e.key) &&
+                '${e.value}'.isNotEmpty,
+          )
           .firstOrNull;
       if (detail != null) {
         parts.add('${humanizeKey(detail.key)} ${detail.value}');

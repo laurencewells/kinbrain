@@ -81,6 +81,7 @@ import {
 import { resolveAppName, resolveOperatorName } from "../brand";
 import { registerBackupRoutes } from "../backup/routes";
 import { registerFamilyChatRoutes } from "./chat";
+import { LOCKED_FILE_PROPS, registerDocumentRoutes } from "./documents";
 import { deliverTodoHeadsUps } from "../interceptor";
 
 function detectAllowedIconMime(bytes: Uint8Array): StoredCustomIcon["mimeType"] | null {
@@ -712,6 +713,9 @@ export function registerFamilyPortalRoutes(
       notes?: string | null;
       props?: Record<string, unknown>;
     };
+    if (body.props && typeof body.props === "object" && LOCKED_FILE_PROPS.some((k) => k in body.props!)) {
+      return c.json({ error: "A document's file details can't be edited." }, 400);
+    }
     // The app sends notes (and any other detail it lets you edit, like
     // "MOT due") inside props; the web portal sent notes top-level.
     const propsPatch: Record<string, string | number | boolean | null> = {};
@@ -2532,6 +2536,7 @@ export function registerFamilyPortalRoutes(
     fileSkills: options?.fileSkills,
   });
   registerBackupRoutes(api, options);
+  registerDocumentRoutes(api);
 
   // Mount auth + the single-tenant family API on `/api/mobile/*` (web PWA and mobile app).
   const mobileRouter = new Hono<{ Bindings: KinbrainEnv }>();

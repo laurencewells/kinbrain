@@ -423,6 +423,18 @@ export function createState(seed: SeedName): MockState {
       node("vehicle:golf", "Vehicle", "VW Golf", { registration: "AB19 XYZ", mot_due: "next week" }),
       node("asset:boiler", "Asset", "Boiler", { notes: "Service due in January." }),
       node("account:car-insurance", "Account", "Car insurance", { renews: "in 9 days" }),
+      node("doc:ferry-ticket", "Document", "ferry ticket", {
+        r2_key: "demo/mobile/1/ferry-ticket.pdf",
+        mime_type: "application/pdf",
+        kind: "document",
+        filename: "ferry-ticket.pdf",
+      }),
+      node("doc:beach-photo", "Document", "beach photo", {
+        r2_key: "demo/mobile/2/beach.png",
+        mime_type: "image/png",
+        kind: "image",
+        filename: "beach.png",
+      }),
     ],
     edges: [
       { source_id: "person:ella", target_id: "org:st-marys", relation: "ATTENDS", props: {} },

@@ -1304,6 +1304,14 @@ Heads-up: car insurance renews in 9 days.''';
   }
 
   @override
+  Future<Uint8List> getDocumentFile(String token, String nodeId) async =>
+      throw const ApiException(
+        404,
+        "The demo household doesn't store files.",
+        fromServer: true,
+      );
+
+  @override
   Future<Uint8List?> getCustomIcon(String token) async => _customIcon;
 
   @override
