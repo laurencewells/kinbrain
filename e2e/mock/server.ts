@@ -798,6 +798,29 @@ route("PATCH", "/node/:id", (ctx) => {
   return { ok: true, node };
 });
 
+/** The files for the two documents in the mock household. */
+const DOCUMENT_FILES: Record<string, Buffer> = {
+  "doc:ferry-ticket": Buffer.from("%PDF-1.4 made-up ferry ticket"),
+  "doc:beach-photo": Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5E" +
+      "rkJggg==",
+    "base64",
+  ),
+};
+
+route("GET", "/node/:id/file", (ctx) => {
+  requireSession(ctx);
+  const node = state.nodes.find((n) => n.id === ctx.params.id);
+  const file = DOCUMENT_FILES[ctx.params.id ?? ""];
+  if (!node || !file) throw new HttpError(404, "Not found.");
+  ctx.res.writeHead(200, {
+    "Content-Type": String(node.props.mime_type),
+    "Content-Disposition": `attachment; filename="${String(node.props.filename)}"`,
+    "Cache-Control": "private, no-store",
+  });
+  ctx.res.end(file);
+});
+
 route("DELETE", "/node/:id", (ctx) => {
   requireSession(ctx);
   const before = state.nodes.length;
@@ -1299,6 +1322,7 @@ const server = createServer(async (req, res) => {
         ctx.params[k] = decodeURIComponent(m[i + 1]!);
       });
       const out = await r.handler(ctx);
+      if (res.writableEnded) return; // The handler sent a file itself.
       if (out instanceof Reply) return sendJson(res, out.status, out.json);
       return sendJson(res, 200, out);
     }

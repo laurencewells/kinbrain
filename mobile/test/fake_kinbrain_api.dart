@@ -548,6 +548,19 @@ class FakeKinbrainApi implements KinbrainApi {
   @override
   Future<void> deleteNode(String token, String nodeId) async {}
 
+  final List<String> openedDocuments = [];
+  Uint8List documentFile = Uint8List(0);
+  ApiException? documentError;
+  Future<void>? documentGate;
+
+  @override
+  Future<Uint8List> getDocumentFile(String token, String nodeId) async {
+    openedDocuments.add(nodeId);
+    await documentGate;
+    if (documentError != null) throw documentError!;
+    return documentFile;
+  }
+
   final List<BrainNode> createdNodes = [];
 
   @override

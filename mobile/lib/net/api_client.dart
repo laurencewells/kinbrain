@@ -216,6 +216,10 @@ abstract class KinbrainApi {
   });
   Future<void> deleteNode(String token, String nodeId);
 
+  /// The original bytes of a stored document. The route needs the session
+  /// token, so a plain link can't open it.
+  Future<Uint8List> getDocumentFile(String token, String nodeId);
+
   /// Adds a record (a person, place, pet, ...) to the household's memory.
   Future<BrainNode> createNode(
     String token, {
@@ -877,6 +881,23 @@ class HttpKinbrainApi implements KinbrainApi {
       '/api/mobile/node/${Uri.encodeComponent(nodeId)}',
       token: token,
     );
+  }
+
+  @override
+  Future<Uint8List> getDocumentFile(String token, String nodeId) async {
+    final bytes = await _transport.getBytes(
+      '/api/mobile/node/${Uri.encodeComponent(nodeId)}/file',
+      token: token,
+      timeout: const Duration(minutes: 5),
+    );
+    if (bytes == null) {
+      throw const ApiException(
+        404,
+        'This document is no longer available.',
+        fromServer: true,
+      );
+    }
+    return bytes;
   }
 
   @override
